@@ -1,8 +1,12 @@
+using ServiceLib;
 using ServiceLib.Enums;
 using ServiceLib.Handler;
 using ServiceLib.Handler.Fmt;
 using ServiceLib.Manager;
-using ServiceLib.Models;
+using ServiceLib.Models.Configs;
+using ServiceLib.Models.CoreConfigs;
+using ServiceLib.Models.Dto;
+using ServiceLib.Models.Entities;
 using ServiceLib.Services.CoreConfig;
 using System;
 using System.Collections.Generic;
@@ -12,7 +16,6 @@ using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Threading.Tasks;
-using static System.Runtime.InteropServices.JavaScript.JSType;
 
 public static class ProxyConverter
 {
@@ -44,6 +47,8 @@ public static class ProxyConverter
 			try
 			{
 				Config appConfig = ConfigHandler.LoadConfig();
+				// Both core config generators read local ports from AppManager.Instance
+				InitAppManagerMinimal(appConfig);
 				ProfileItem? profile = await AddBatchServersCommonStripped(appConfig, coreType, url);
 
 				if (profile != null)
@@ -71,7 +76,6 @@ public static class ProxyConverter
 							RoutingItem = new RoutingItem { DomainStrategy4Singbox = "" }
 						};
 						service = new CoreConfigSingboxService(context);
-						InitAppManagerMinimal(appConfig);
 					}
 
 					RetResult result = service.GenerateClientConfigContent();
@@ -126,7 +130,16 @@ public static class ProxyConverter
 	{
 		if (string.IsNullOrEmpty(strData)) return null;
 
-		ProfileItem profileItem = FmtHandler.ResolveConfig(strData, out var msg);
+		ProfileItem? profileItem;
+		if (strData.TrimStart().StartsWith(Global.InnerUriProtocol, StringComparison.OrdinalIgnoreCase))
+		{
+			// v2rayN internal export format (v2rayn://<type>/<base64-json>)
+			profileItem = InnerFmt.Resolve(strData, string.Empty)?.FirstOrDefault();
+		}
+		else
+		{
+			profileItem = FmtHandler.ResolveConfig(strData, out _);
+		}
 		if (profileItem is null) return null;
 
 		profileItem.CoreType = coreType;
@@ -144,6 +157,9 @@ public static class ProxyConverter
 			EConfigType.TUIC => await ConfigHandler.AddTuicServer(config, profileItem, false),
 			EConfigType.WireGuard => await ConfigHandler.AddWireguardServer(config, profileItem, false),
 			EConfigType.Anytls => await ConfigHandler.AddAnytlsServer(config, profileItem, false),
+			EConfigType.Naive => await ConfigHandler.AddNaiveServer(config, profileItem, false),
+			EConfigType.HTTP => await ConfigHandler.AddHttpServer(config, profileItem, false),
+			EConfigType.MASQUE => await ConfigHandler.AddMasqueServer(config, profileItem, false),
 			_ => -1,
 		};
 
